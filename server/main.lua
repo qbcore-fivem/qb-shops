@@ -1,4 +1,6 @@
 local Bail = {}
+local DeliveredAt = {}
+local DeliveryCooldown = 5 * 60
 
 -- Functions
 
@@ -33,14 +35,21 @@ end
 
 local function deliveryPay(source, shop)
     local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
+    if not Player then return false end
+    local citizenid = Player.PlayerData.citizenid
+    if not Bail[citizenid] and Player.PlayerData.job.name ~= 'trucker' then return false end
     local playerPed = GetPlayerPed(source)
     local playerCoords = GetEntityCoords(playerPed)
     local deliverCoords = Config.Locations[shop].delivery
     local distance = #(playerCoords - vector3(deliverCoords.x, deliverCoords.y, deliverCoords.z))
-    if distance > 10 then return end
+    if distance > 10 then return false end
+    DeliveredAt[citizenid] = DeliveredAt[citizenid] or {}
+    local lastDelivery = DeliveredAt[citizenid][shop]
+    if lastDelivery and os.time() - lastDelivery < DeliveryCooldown then return false end
+    DeliveredAt[citizenid][shop] = os.time()
     Player.AddMoney('bank', Config.DeliveryPrice, 'qb-shops:deliveryPay')
     if math.random(100) <= 10 then exports['qb-inventory']:AddItem(source, Config.RewardItem, 1, false, false, 'qb-shops:deliveryPay') end
+    return true
 end
 
 -- Events
@@ -51,7 +60,7 @@ RegisterNetEvent('qb-shops:server:RestockShopItems', function(shop)
     local src = source
     if not shop then return end
     if not Config.Locations[shop] then return end
-    deliveryPay(src, shop)
+    if not deliveryPay(src, shop) then return end
     if not Config.Locations[shop].useStock then return end
     local randAmount = math.random(10, 50)
     for k in pairs(Config.Locations[shop].products) do Config.Locations[shop].products[k].amount += randAmount end
@@ -93,23 +102,6 @@ RegisterNetEvent('qb-shops:server:DoBail', function(bool)
             TriggerClientEvent('QBCore:Notify', src, Lang:t('success.refund_to_cash', { value = Config.TruckDeposit }), 'success')
         end
     end
-end)
-
-RegisterNetEvent('qb-shops:server:PaySlip', function(drops)
-    local src = source
-    local playerPed = GetPlayerPed(src)
-    local playerCoords = GetEntityCoords(playerPed)
-    local coords = Config.DeliveryLocations['main'].coords
-    local distance = #(playerCoords - vector3(coords.x, coords.y, coords.z))
-    if distance > 10 then return end
-    local Player = exports['qb-core']:GetPlayer(src)
-    if not Player then return end
-    local completedDrops = tonumber(drops)
-    if not drops then return end
-    local payment = Config.DeliveryPrice * completedDrops
-    Player.AddMoney('bank', payment, 'trucker-salary')
-    Player.AddRep('delivery', completedDrops)
-    TriggerClientEvent('QBCore:Notify', src, Lang:t('success.you_earned', { value = payment }), 'success')
 end)
 
 -- Opening shops
